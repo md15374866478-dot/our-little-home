@@ -249,7 +249,7 @@ export class HomeScene extends Phaser.Scene {
     this.player.setDepth(10 + this.player.y / 1000)
     this.companion?.npc.setDepth(10 + this.companion.npc.y / 1000)
     this.petDirector?.update(this.time.now)
-    this.trio?.update(this.time.now)
+    this.trio?.update()
     this.playerShadow?.setVisible(!this.companion?.bed.active('mashuo'))
     this.npcShadow?.setVisible(!this.companion?.bed.active('mendu'))
     this.playerShadow?.setPosition(this.player.x, this.player.y - 2)

@@ -1,4 +1,5 @@
 import type Phaser from 'phaser'
+import { bedOrigin } from './bedLayout'
 import { ActionScope } from './ActionScope'
 import { BedState, type BedPerson } from './bedState'
 import { BedQuilt, preloadQuilt } from './BedQuilt'
@@ -49,7 +50,7 @@ export class BedController {
     private navigate: (person: BedPerson, point: Point) => Promise<boolean>,
     private cancelRoute: (person: BedPerson) => void, private changed: () => void) {
     for (const [key, depth] of [['frame', 2], ['mattress', 3], ['pillowLeft', 4], ['pillowRight', 4], ['footboard', 12.2]] as const) {
-      this.layers.push(scene.add.image(32, 34, `bed-${key}`).setOrigin(0).setDepth(depth))
+      this.layers.push(scene.add.image(bedOrigin.x, bedOrigin.y, `bed-${key}`).setOrigin(0).setDepth(depth))
     }
     this.quilt = new BedQuilt(scene)
     this.scopes = { mashuo: new ActionScope(scene), mendu: new ActionScope(scene) }
@@ -66,7 +67,7 @@ export class BedController {
     }
   }
 
-  setMattressOffset(offset: number) { this.layers[1].setY(34 + offset) }
+  setMattressOffset(offset: number) { this.layers[1].setY(bedOrigin.y + offset) }
   active(person: BedPerson) { return this.state.phase(person) !== 'awake' }
   get occupied() { return people.some(person => this.active(person)) }
 

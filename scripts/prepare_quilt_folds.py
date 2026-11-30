@@ -55,57 +55,40 @@ def half_frame(source, amount, facing):
     return result
 
 
-def center_frame(source, amount):
-    result = Image.new('RGBA', (102, 74))
-    for x in range(102):
-        dx = abs(x - 50.5)
-        envelope = max(0, 1 - (dx / 24) ** 2) ** 2
-        lift = round(10 * envelope * amount)
-        for y in range(74):
-            source_y = y - 12
-            # Raise the lip, stretching the weave only near the moving fold.
-            distance = max(0, source_y)
-            source_y += round(lift * max(0, 1 - distance / 24))
-            if source_y < 0 or source_y >= HEIGHT:
-                continue
-            pixel = source.getpixel((x, source_y))
-            if lift >= 2 and source_y < lift * .65:
-                pixel = (round(pixel[0] * .40 + 124), round(pixel[1] * .42 + 97),
-                         round(pixel[2] * .44 + 69), pixel[3])
-            if lift and 0 <= source_y < 16:
-                pixel = tone(pixel, 1 + .08 * envelope * amount * sin(source_y * .5))
-            result.putpixel((x, y), pixel)
-    return result
-
-
 base = Image.new('RGBA', (102, HEIGHT))
 for i, role in enumerate(('mashuo', 'mendu')):
     source = Image.open(ASSETS / f'quilt-{role}.png').convert('RGBA')
     base.paste(source, (i * WIDTH, 0))
     pack(f'fold-{role}.png', [half_frame(source, n / (FRAMES - 1), role) for n in range(FRAMES)])
-pack('fold-center.png', [center_frame(base, n / (FRAMES - 1)) for n in range(FRAMES)])
 
-# The top lip rises for the sleeping head. During entry a separate moving
-# central fold follows the shoulders from the foot to that lip.
-def traveling_fold(source, offset):
-    result = center_frame(source, 0)
-    for x in range(102):
-        lateral = (x - 50.5) / 19
-        if abs(lateral) >= 1:
+# Curl the short span between the two pillows. The lower seam and both
+# outside edges stay anchored to the original patterned quilt.
+def opening_frame(source, amount):
+    result = Image.new('RGBA', (102, 74))
+    result.paste(source, (0, 12))
+    for x in range(source.width):
+        across = (x - 50.5) / 17
+        if abs(across) >= 1:
             continue
-        across = (1 - lateral ** 2) ** 2
-        # A rounded crest, with a continuously changing light-to-shadow slope.
-        crest = offset + 5 * lateral ** 2
-        for y in range(HEIGHT):
-            distance = (y - crest) / 11
-            if abs(distance) >= 1:
-                continue
-            longitudinal = (1 - distance ** 2) ** 2
-            # Taper at the lace and mattress edge. Preserve the source weave in
-            # place, including each stitched grid line and the alpha silhouette.
-            taper = min(1, y / 8, (HEIGHT - 1 - y) / 6)
-            shade = 1 - .33 * distance * across * longitudinal * taper
-            result.putpixel((x, y + 12), tone(source.getpixel((x, y)), shade))
+        rise = amount * (1 - across ** 2) ** 2
+        lift = round(11 * rise)
+        if lift == 0:
+            continue
+        for y in range(-lift, lift + 6):
+            if y < 3:
+                # Reverse the direction of the warm, lighter backing weave.
+                sample = source.getpixel((x, min(13, 3 - y)))
+                lining = (round(131 + .40 * sample[0]), round(94 + .46 * sample[1]),
+                          round(63 + .50 * sample[2]), sample[3])
+                span = (y + lift) / (lift + 3)
+                light = .79 + .24 * sin(pi * span)
+                if y == 2:
+                    light *= .76
+                result.putpixel((x, y + 12), tone(lining, light))
+            else:
+                falloff = max(0, 1 - (y - 3) / (lift + 3))
+                result.putpixel((x, y + 12), tone(source.getpixel((x, y)), 1 - .28 * rise * falloff ** 2))
     return result
 
-pack('fold-travel.png', [traveling_fold(base, offset) for offset in range(6, 69, 2)])
+
+pack('fold-opening.png', [opening_frame(base, n / (FRAMES - 1)) for n in range(FRAMES)])

@@ -2,16 +2,15 @@ import type Phaser from 'phaser'
 import type { BedPerson } from './bedState'
 import left from '../assets/bed/fold-mashuo.png'
 import right from '../assets/bed/fold-mendu.png'
-import center from '../assets/bed/fold-center.png'
-import travel from '../assets/bed/fold-travel.png'
+import opening from '../assets/bed/fold-opening.png'
+import { onBed, quiltTop } from './bedLayout'
 
 export const quiltFrame = (amount: number) => Math.round(Math.min(1, Math.max(0, amount)) * 15)
 
 export function preloadQuilt(scene: Phaser.Scene) {
   scene.load.spritesheet('fold-mashuo', left, { frameWidth: 51, frameHeight: 62 })
   scene.load.spritesheet('fold-mendu', right, { frameWidth: 51, frameHeight: 62 })
-  scene.load.spritesheet('fold-center', center, { frameWidth: 102, frameHeight: 74 })
-  scene.load.spritesheet('fold-travel', travel, { frameWidth: 102, frameHeight: 74 })
+  scene.load.spritesheet('fold-opening', opening, { frameWidth: 102, frameHeight: 74 })
 }
 
 /** The sides own their folds independently. During trio sleep the same surface
@@ -23,11 +22,12 @@ export class BedQuilt {
   private centerActive = false
 
   constructor(scene: Phaser.Scene) {
+    const origin = onBed(quiltTop)
     this.halves = {
-      mashuo: scene.add.sprite(45, 78, 'fold-mashuo', 0).setOrigin(0).setDepth(12),
-      mendu: scene.add.sprite(96, 78, 'fold-mendu', 0).setOrigin(0).setDepth(12),
+      mashuo: scene.add.sprite(origin.x, origin.y, 'fold-mashuo', 0).setOrigin(0).setDepth(12),
+      mendu: scene.add.sprite(origin.x + quiltTop.width / 2, origin.y, 'fold-mendu', 0).setOrigin(0).setDepth(12),
     }
-    this.center = scene.add.sprite(45, 66, 'fold-center', 0).setOrigin(0).setDepth(12).setVisible(false)
+    this.center = scene.add.sprite(origin.x, origin.y - 12, 'fold-opening', 0).setOrigin(0).setDepth(12).setVisible(false)
   }
 
   grip(person: BedPerson, amount: number, onLap = false) {
@@ -41,16 +41,9 @@ export class BedQuilt {
     this.halves[person].setFrame(quiltFrame(amount))
   }
 
-  liftCenter(amount: number | null) {
+  openCenter(amount: number | null) {
     this.centerActive = amount !== null
-    if (amount !== null) this.center.setTexture('fold-center', quiltFrame(amount))
-    this.setVisible(this.visible)
-  }
-
-  raiseAt(worldY: number) {
-    const frame = Math.round((worldY - 84) / 2)
-    this.centerActive = true
-    this.center.setTexture('fold-travel', Math.max(0, Math.min(31, frame)))
+    if (amount !== null) this.center.setFrame(quiltFrame(amount))
     this.setVisible(this.visible)
   }
 

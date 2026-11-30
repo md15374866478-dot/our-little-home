@@ -25,15 +25,18 @@ async function main() {
     await page.locator('.loading-layer').waitFor({ state: 'detached' })
     await page.waitForFunction(() => window.__ourLittleHomeGame?.scene.getScene('home-world')?.trio)
 
-    const atlasIssues = await page.evaluate(() => {
+    const atlasIssues = await page.evaluate(async () => {
+      const { luckyBedLayout, onBed } = await import('/src/game/bedLayout.ts')
+      window.luckyBedCoordinates = Object.fromEntries(Object.entries(luckyBedLayout).map(([key, point]) => [key, onBed(point)]))
       const game = window.__ourLittleHomeGame
       const scene = game.scene.getScene('home-world')
       window.bedFrames = []
       window.bedDiagnostics = []
       const required = {
-        lucky: [0, 1, 2, 3, 4, 5, 6, 7, 12, ...Array.from({ length: 16 }, (_, i) => 16 + i)],
+        lucky: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, ...Array.from({ length: 16 }, (_, i) => 16 + i)],
         'lucky-jump': Array.from({ length: 8 }, (_, i) => i),
-        'lucky-performance': [18, 19, 21, 22, 23, 26, 28, 29, 30, 48, 49, 50, 51],
+        'lucky-performance': [21, 22, 23, 28, 29, 30],
+        'lucky-peek': [0, 1, 2, 3],
       }
       const canvas = document.createElement('canvas')
       const pixels = canvas.getContext('2d', { willReadFrequently: true })
@@ -71,42 +74,35 @@ async function main() {
         pixels.drawImage(source, 0, 0)
         return pixels.getImageData(frame.cutX, frame.cutY, 102, 74).data
       }
-      const quiltBase = quiltPixels('fold-center', 0)
-      for (let index = 0; quiltBase && index < 32; index++) {
-        const fold = quiltPixels('fold-travel', index)
+      const quiltBase = quiltPixels('fold-opening', 0)
+      for (let index = 1; quiltBase && index < 16; index++) {
+        const fold = quiltPixels('fold-opening', index)
         if (!fold) continue
         for (let i = 0; i < fold.length; i += 4) {
-          // A traveling fold can shade the original weave, without shifting it.
-          const alphaChanged = quiltBase[i+3] !== fold[i+3]
-          const maxChange = Math.max(
-            Math.abs(quiltBase[i] - fold[i]),
-            Math.abs(quiltBase[i+1] - fold[i+1]),
-            Math.abs(quiltBase[i+2] - fold[i+2]),
-          )
-          if (alphaChanged || (quiltBase[i+3] > 0 && maxChange > 26)) {
-            issues.push('Traveling fold changes the original weave or silhouette at frame ' + index)
+          const x = (i / 4) % 102, y = Math.floor(i / (4 * 102))
+          if (x >= 33 && x <= 68 && y < 30) continue
+          if ([0,1,2,3].some(channel => quiltBase[i+channel] !== fold[i+channel])) {
+            issues.push('Opening moves the quilt outside the local entrance at frame ' + index)
             break
           }
         }
       }
+      if (scene.textures.exists('fold-travel')) issues.push('Old traveling quilt sheet is still loaded')
 
+      const originalDog = scene.lucky.sprite
       game.events.on('postrender', () => {
         const trio = scene.trio
         if (!trio.active) return
         const dog = scene.lucky.sprite, quilt = scene.companion.bed.quilt.center
         const phase = trio.state.phase, key = dog.texture.key, frame = Number(dog.frame.name)
-        window.bedFrames.push({ phase, key, frame, x: dog.x, y: dog.y, tuck: trio.tuck, quilt: quilt.visible ? quilt.texture.key : null })
-        if (['JUMP','LAND','WALK_BED','BURROW','SLEEP','LUCKY_WAKE'].includes(phase)) {
-          const wrongMask = trio.burrowed ? dog.mask !== trio.bodyGeometry : !!dog.mask
-          if (!required[key]?.includes(frame) || !dog.visible || dog.alpha !== 1 || wrongMask) {
+        window.bedFrames.push({ phase, key, frame, x: dog.x, y: dog.y, position: trio.position,
+          opening: trio.opening, quilt: quilt.visible ? Number(quilt.frame.name) : null })
+        if (['JUMP','LAND','WALK_BED','OPEN_LIP','BURROW','PEEK','SLEEP','LUCKY_WAKE'].includes(phase)) {
+          const wrongMask = trio.position === 'surface' ? !!dog.mask : dog.mask !== trio.mask
+          if (dog !== originalDog || !required[key]?.includes(frame) || !dog.visible || dog.alpha !== 1 || wrongMask) {
             window.bedDiagnostics.push({ phase, key, frame, visible: dog.visible, alpha: dog.alpha })
           }
-          if (trio.above.visible && (trio.above.texture.key !== key || Number(trio.above.frame.name) !== frame)) {
-            window.bedDiagnostics.push({ phase, key, frame, badExposedFrame: true })
-          }
-          if (scene.children.exists(trio.frontMask) || scene.children.exists(trio.headMask) || scene.children.exists(trio.bodyMask)) {
-            window.bedDiagnostics.push({ phase, maskOnDisplayList: true })
-          }
+          if (scene.children.exists(trio.clip)) window.bedDiagnostics.push({ phase, maskOnDisplayList: true })
         }
       })
       return issues
@@ -122,11 +118,12 @@ async function main() {
     await page.screenshot({ path: path.join(output,'three-asleep.png') })
     await choose(/三个一起起床/)
     await page.locator('.game-help').filter({ hasText: '都起床啦' }).waitFor({ timeout: 30000 })
-    const { frames, diagnostics, restored } = await page.evaluate(() => {
+    const { frames, diagnostics, restored, coordinates } = await page.evaluate(() => {
       const scene = window.__ourLittleHomeGame.scene.getScene('home-world')
       return {
+        coordinates: window.luckyBedCoordinates,
         frames: window.bedFrames, diagnostics: window.bedDiagnostics,
-        restored: !scene.trio.above.visible && !scene.trio.head.visible
+        restored: !scene.lucky.sprite.mask
           && !scene.companion.bed.quilt.centerVisible && !scene.lucky.noGroundCollision
           && scene.companion.bed.state.phase('mashuo') === 'awake' && scene.companion.bed.state.phase('mendu') === 'awake',
       }
@@ -135,28 +132,35 @@ async function main() {
     assert.deepEqual(diagnostics, [])
     assert.ok(restored, 'Temporary visual and collision state must be released')
     assert.deepEqual([...new Set(frames.map(row => row.phase))], [
-      'PEOPLE_ENTER', 'LUCKY_APPROACH', 'JUMP', 'LAND', 'WALK_BED', 'BURROW', 'SLEEP', 'LUCKY_WAKE', 'PEOPLE_WAKE',
+      'PEOPLE_ENTER', 'LUCKY_APPROACH', 'JUMP', 'LAND', 'WALK_BED', 'OPEN_LIP', 'BURROW', 'PEEK', 'SLEEP', 'LUCKY_WAKE', 'PEOPLE_WAKE',
     ])
     for (const [phase, key, expected] of [
       ['LUCKY_APPROACH','lucky-jump',[0,1,2]], ['JUMP','lucky-jump',[3,4,5]],
       ['LAND','lucky-jump',[6,7]],
-      ['BURROW','lucky-performance',[21,22,23,48]], ['SLEEP','lucky-performance',[49]],
+      ['BURROW','lucky-performance',[21,22,23]], ['PEEK','lucky-peek',[0,1,2]], ['SLEEP','lucky-peek',[3]],
       ['LUCKY_WAKE','lucky-jump',[3,4,5,6,7]],
     ]) {
       const used = new Set(frames.filter(row => row.phase === phase && row.key === key).map(row => row.frame))
       for (const index of expected) {
-        if (phase === 'SLEEP') assert.ok(used.has(49) || used.has(50), 'Use a sleeping pose')
-        else assert.ok(used.has(index), phase + ' never rendered ' + key + ':' + index)
+        assert.ok(used.has(index), phase + ' never rendered ' + key + ':' + index)
       }
     }
     const walk = new Set(frames.filter(row => row.phase==='WALK_BED' && row.key==='lucky').map(row => row.frame))
     assert.ok([4,5,6,7].filter(frame=>walk.has(frame)).length >= 2, 'Lucky should cycle through leftward walking poses')
-    assert.ok([0,1,2,3].some(frame=>walk.has(frame)), 'Lucky should face down while moving towards the quilt edge')
     assert.ok(walk.has(12), 'Lucky should turn towards the pillows before burrowing')
-    const tuck = frames.filter(row=>row.phase === 'BURROW').map(row=>row.tuck)
-    assert.ok(tuck.some(progress=>progress>0 && progress<.4) && tuck.some(progress=>progress>.55 && progress<1))
-    assert.equal(tuck.at(-1),1)
-    assert.ok(tuck.every((progress,i)=>i===0 || progress>=tuck[i-1]))
+    const entry = frames.filter(row=>row.phase === 'BURROW')
+    assert.ok(entry.every(row=>row.x===coordinates.lip.x && row.y<=coordinates.contact.y+.25))
+    const covered = frames.find(row=>row.phase==='BURROW' && row.position==='beneath')
+    assert.ok(covered && covered.y < coordinates.lip.y && covered.quilt !== null, 'Tail passes the single opening before peek')
+    const head = frames.filter(row=>row.phase==='SLEEP')
+    assert.ok(head.length && head.every(row=>row.position==='pillow' && row.x===coordinates.sleeping.x && row.y===coordinates.sleeping.y))
+    const exit = frames.filter(row=>row.phase==='LUCKY_WAKE' && row.position==='crossing')
+    assert.ok(exit.length && exit.every(row=>row.x===coordinates.lip.x), 'Wake exits via the same opening')
+    const moving = frames.filter(row=>['WALK_BED','OPEN_LIP','BURROW','PEEK','LUCKY_WAKE'].includes(row.phase))
+    for (let i=1;i<moving.length;i++) {
+      if (moving[i-1].phase==='PEEK' && moving[i].phase==='LUCKY_WAKE') continue
+      assert.ok(Math.hypot(moving[i].x-moving[i-1].x,moving[i].y-moving[i-1].y)<22,'Unexpected jump in body position')
+    }
     const recording = page.video()
     await context.close()
     fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ video: await recording.path(), samples: frames.length, phases: [...new Set(frames.map(row=>row.phase))] }, null, 2))
