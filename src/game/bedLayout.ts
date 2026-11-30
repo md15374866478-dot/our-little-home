@@ -16,6 +16,7 @@ const middle = Math.round((bedPillows.mashuo.x + bedPillows.mashuo.width + bedPi
 export const luckyBedLayout = {
   lip: { x: middle, y: quiltTop.y },
   side: { x: 136, y: 88 },
+  sideExit: { x: 136, y: 110 },
   landing: { x: 98, y: 80 },
   approach: { x: middle, y: 80 },
   contact: { x: middle, y: 74 },

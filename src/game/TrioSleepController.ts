@@ -12,7 +12,7 @@ import { trioAllowed } from './access'
 import { luckyBedAssetsReady } from './luckyBedFrames'
 
 type QuiltPosition = 'surface' | 'crossing' | 'beneath' | 'pillow'
-const { side, landing, approach, contact, underneath, peekBase, sleeping, lip } = luckyBedLayout
+const { side, sideExit, landing, approach, contact, underneath, peekBase, sleeping, lip } = luckyBedLayout
 
 export class TrioSleepController {
   readonly state = new TrioState()
@@ -316,7 +316,7 @@ export class TrioSleepController {
     if (!await this.walk(token, 'right', landing, 530)) return false
     if (!await this.prepareJump(token, false)) return false
     this.shadow.setVisible(true)
-    if (!await this.jump(token, side, false) || !await this.land(token, false, false)) return false
+    if (!await this.jump(token, sideExit, false) || !await this.land(token, false, false)) return false
     this.onBed = false
     this.lucky.setAirborne(false)
     this.shadow.setVisible(false)

@@ -95,7 +95,7 @@ async function main() {
         if (!trio.active) return
         const dog = scene.lucky.sprite, quilt = scene.companion.bed.quilt.center
         const phase = trio.state.phase, key = dog.texture.key, frame = Number(dog.frame.name)
-        window.bedFrames.push({ phase, key, frame, x: dog.x, y: dog.y, position: trio.position,
+        window.bedFrames.push({ phase, key, frame, x: dog.x, y: dog.y, time: performance.now(), position: trio.position,
           opening: trio.opening, quilt: quilt.visible ? Number(quilt.frame.name) : null })
         if (['JUMP','LAND','WALK_BED','OPEN_LIP','BURROW','PEEK','SLEEP','LUCKY_WAKE'].includes(phase)) {
           const wrongMask = trio.position === 'surface' ? !!dog.mask : dog.mask !== trio.mask
@@ -156,10 +156,17 @@ async function main() {
     assert.ok(head.length && head.every(row=>row.position==='pillow' && row.x===coordinates.sleeping.x && row.y===coordinates.sleeping.y))
     const exit = frames.filter(row=>row.phase==='LUCKY_WAKE' && row.position==='crossing')
     assert.ok(exit.length && exit.every(row=>row.x===coordinates.lip.x), 'Wake exits via the same opening')
+    const onFloor = frames.find(row => row.phase === 'PEOPLE_WAKE')
+    assert.ok(onFloor && Math.hypot(onFloor.x-coordinates.sideExit.x,onFloor.y-coordinates.sideExit.y)<1)
     const moving = frames.filter(row=>['WALK_BED','OPEN_LIP','BURROW','PEEK','LUCKY_WAKE'].includes(row.phase))
     for (let i=1;i<moving.length;i++) {
-      if (moving[i-1].phase==='PEEK' && moving[i].phase==='LUCKY_WAKE') continue
-      assert.ok(Math.hypot(moving[i].x-moving[i-1].x,moving[i].y-moving[i-1].y)<22,'Unexpected jump in body position')
+      const before = moving[i-1], after = moving[i]
+      if (before.phase==='PEEK' && after.phase==='LUCKY_WAKE') continue
+      const elapsed = after.time - before.time
+      const distance = Math.hypot(after.x - before.x, after.y - before.y)
+      // Scale the distance limit by the sample interval. A software renderer
+      // capturing video can miss several frames without the actor teleporting.
+      assert.ok(distance < 7 + .17 * elapsed, `Unexpected jump in body position: ${distance} px in ${elapsed} ms`)
     }
     const recording = page.video()
     await context.close()
